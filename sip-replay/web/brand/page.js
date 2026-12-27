@@ -1,7 +1,7 @@
 // Fills in the header and footer that every project page shares.
 import { robot, LOGO } from './robot.js';
 export const HOME = 'https://surya-prakash-mullapudi.netlify.app/';
-export const CODE = ''; // the public repository; links to the code stay hidden while this is empty
+export const CODE = 'https://github.com/vamsinagasai/surya-projects'; // the public repository
 const $ = s => document.querySelector(s);
 const atRoot = () => location.pathname.split('/').filter(Boolean).length === 1 && !location.pathname.includes('/web') ? '/' : HOME; // on the site itself, or opened on its own
 export function setup(folder) {

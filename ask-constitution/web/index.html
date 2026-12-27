@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ask the Constitution</title><meta name="description" content="Ask in everyday words and get the Article of the Constitution of India that answers, word for word.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Ccircle cx='22' cy='7' r='5' fill='%23ffd35c' stroke='%2310233a' stroke-width='2'/%3E%3Crect x='4' y='13' width='36' height='29' rx='9' fill='%231c6fd1'/%3E%3Cpath d='M16 23v5M28 23v5M18 34q4 3 8 0' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="brand/brand.css">
+<style>
+form{display:flex;gap:10px}form input{flex:1;min-height:54px;border:var(--line);border-radius:8px;padding:8px 18px;font-size:1.125rem;background:#fff}form .btn{min-height:54px}
+.try{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}#state{margin-top:16px;min-height:1.6em}
+.hit{padding:clamp(18px,3vw,30px);margin-top:10px}.hit h2{font-size:1.6rem}.hit .n{font-weight:500;margin-bottom:6px}.hit blockquote{margin:16px 0 0;padding-left:18px;border-left:4px solid var(--sun);max-width:46em}.hit mark{background:#fff0c2;color:inherit;padding:2px 0}
+.more{display:grid;gap:10px;margin-top:10px}.more summary{cursor:pointer;padding:14px 18px;font-weight:500}.more p{padding:0 18px 16px;max-width:48em}
+.vs{display:grid;gap:14px;margin-top:20px;max-width:660px}.vs div{display:grid;grid-template-columns:8.5em 1fr 3em;align-items:center;gap:12px}.vs i{display:block;height:22px;border-radius:0 4px 4px 0;background:#a9c9e8}.vs .on i{background:var(--blue)}
+@media(max-width:520px){form{flex-wrap:wrap}form input{flex:1 1 100%}form .btn{width:100%}.vs div{grid-template-columns:6.500em 1fr 2.600em}}
+</style></head><body>
+<header class="hero"><div class="wrap"><div id="bar"></div><div class="intro"><div><h1>Ask the Constitution of India</h1><p>Ask in your own words. You get the Article that answers, word for word, never a made-up reply.</p></div><span data-robot="happy"></span></div></div></header>
+<main class="wrap"><section style="padding-top:20px"><form><input id="q" type="search" maxlength="200" aria-label="Your question" placeholder="Can the police arrest me without a reason?" autocomplete="off"><button class="btn dark">Ask</button></form>
+<div class="try"></div><p id="state" class="soft" role="status"></p><div id="out"></div></section>
+<section><h2>Does searching by meaning help?</h2><p class="soft" id="why"></p><div class="vs"></div><p class="soft" id="off"></p></section>
+<section><h2>What to know</h2><ul class="limits"><li>This is a search tool, not legal advice. An Article is the rule, and courts decide what it means in a real case.</li><li id="ver"></li><li>The questions in the test were written for this project, so treat the score as a guide.</li><li>It understands English only for now.</li><li>The first question loads a 23 MB language model. It then runs on your device, and your questions are not sent anywhere.</li></ul></section></main>
+<script type="module">
+import { setup, mood, jump } from './brand/page.js'; import { Search, bestLine } from './search.js';
+const $ = s => document.querySelector(s), bot = setup('ask-constitution'), state = $('#state'), out = $('#out'), safe = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const index = await fetch('index.json').then(r => r.json()), S = new Search(index), R = index.report, pc = v => Math.round(v * 100);
+let model;
+const embed = () => model ||= (async () => { const { pipeline } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5'); const run = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', { dtype: 'q8', device: 'wasm' }); return async q => (await run(q, { pooling: 'mean', normalize: true })).data })().catch(e => { model = null; throw e });
+const name = h => h.id === 'Preamble' ? 'Preamble' : `Article ${h.id}`;
+const text = (q, h) => { const b = bestLine(q, h.text, S.rare); return safe(h.text).split('\n').map((l, i) => i === b ? `<mark>${l}</mark>` : l).join('<br>') };
+let turn = 0;
+function show(q, { hits, unsure }, how) {
+  const [a, ...rest] = hits; state.textContent = how;
+  if (unsure || !a) { mood(bot, 'sad', null); out.innerHTML = `<div class="card hit"><h2>I do not think the Constitution covers this</h2><p style="margin-top:10px">Try asking about rights, duties, elections, courts or how the government works.</p></div>` + (a ? `<div class="more"><details class="card"><summary>Show the closest match anyway: ${name(a)}, ${safe(a.title)}</summary><p>${text(q, a)}</p></details></div>` : ''); return }
+  mood(bot, 'joy'); jump(bot);
+  out.innerHTML = `<article class="card hit"><p class="n">${name(a)}</p><h2>${safe(a.title)}</h2><blockquote>${text(q, a)}</blockquote></article>` + (rest.length ? `<h3 style="margin-top:24px">Also worth reading</h3><div class="more">${rest.map(h => `<details class="card"><summary>${name(h)}: ${safe(h.title)}</summary><p>${text(q, h)}</p></details>`).join('')}</div>` : '');
+}
+async function ask(q) {
+  q = q.trim(); if (!q) return; const me = ++turn; $('#q').value = q; mood(bot, 'think', null);
+  if (!model) { state.textContent = 'Loading the language model for the first time. This can take a few seconds.'; out.innerHTML = '' }
+  try { const vec = await (await embed())(q); if (me === turn) show(q, S.find(q, vec), '') }
+  catch (e) { console.warn(e); if (me === turn) show(q, S.find(q), 'The language model could not load, so this answer comes from matching words only.') }
+}
+const EX = ['Can a hotel turn me away because of my caste?', 'Is school free for children?', 'Who can pardon a person on death row?', 'What are my duties as a citizen?', 'Where can I get cheap flights?'];
+$('.try').innerHTML = EX.map(e => `<button class="pick">${e}</button>`).join(''); document.querySelectorAll('.try button').forEach(b => b.onclick = () => ask(b.textContent));
+$('form').onsubmit = e => { e.preventDefault(); ask($('#q').value) };
+$('#why').textContent = `The test uses ${R.asked} questions written the way people talk, each with the right Article noted down first. This is how often it came up in the first three results.`;
+$('.vs').innerHTML = [['Matching words', R.words, ''], ['By meaning', R.meaning, ''], ['Both together', R.both, 'on']].map(([n, r, c]) => `<div class="${c}"><span>${n}</span><i style="width:${pc(r.top3)}%"></i><b style="font-weight:500">${pc(r.top3)}%</b></div>`).join('');
+$('#off').innerHTML = `Looking at the first five results, both together reach ${pc(R.both.top5)}%. On ${R.off_topic} questions the Constitution does not answer, it said so ${R.refused_off_topic} times and guessed ${R.off_topic - R.refused_off_topic} times.`;
+$('#ver').innerHTML = `The text is as on ${safe(String(index.as_on))}, from an <a href="https://github.com/raksidehigh/constitution-of-india">unofficial copy</a>. Check anything important against the <a href="https://legislative.gov.in/constitution-of-india/">official one</a>.`;
+const asked = new URLSearchParams(location.search).get('q'); if (asked) ask(asked);
+</script></body></html>

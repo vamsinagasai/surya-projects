@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Godavari Watch, a 7-day river forecast</title><meta name="description" content="A 7-day forecast of the flow of the Godavari near Rajahmundry, made from live river and rain data.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Ccircle cx='22' cy='7' r='5' fill='%23ffd35c' stroke='%2310233a' stroke-width='2'/%3E%3Crect x='4' y='13' width='36' height='29' rx='9' fill='%231c6fd1'/%3E%3Cpath d='M16 23v5M28 23v5M18 34q4 3 8 0' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="brand/brand.css">
+<style>
+.top{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-between;align-items:end;margin-bottom:18px}.now{font-size:clamp(1.9rem,4vw,2.6rem);font-weight:600;letter-spacing:-.03em;line-height:1.15}
+.plot{position:relative;padding:18px 14px 8px}.plot svg{display:block;width:100%;height:auto;touch-action:pan-y}.plot text{font-size:13px;fill:var(--soft)}
+.key{display:flex;flex-wrap:wrap;gap:6px 22px;padding:0 8px 12px;font-size:1rem}.key span{display:inline-flex;align-items:center;gap:8px}.key i{width:22px;height:0;border-top:3px solid}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;border-radius:6px;padding:7px 11px;font-size:.95rem;line-height:1.4;white-space:nowrap;translate:-50% 0}
+.go{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px}.slide{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;margin-top:16px}.slide input{width:100%;accent-color:var(--blue);height:32px}details{margin-top:14px}summary{cursor:pointer;padding:8px 0}
+</style></head><body>
+<header class="hero"><div class="wrap"><div id="bar"></div><div class="intro"><div><h1>How high will the Godavari run this week?</h1><p>The Godavari runs right past my city. This page forecasts its flow just upstream of Rajahmundry for the next seven days, from the river itself and the rain falling hundreds of kilometres away.</p></div><span data-robot="think"></span></div></div></header>
+<main class="wrap"><section style="padding-top:20px">
+<div class="go" role="group" aria-label="Choose a day"><button class="pick" data-day="live" aria-pressed="true">This week, live</button><button class="pick" data-day="2024-09-01" aria-pressed="false">September 2024 flood</button><button class="pick" data-day="2022-07-10" aria-pressed="false">July 2022 flood</button><button class="pick" data-day="any" aria-pressed="false">Pick a past day</button></div>
+<div class="top" role="status"><div><p id="lead" class="soft">Getting today’s river and rain data</p><p class="now" id="now">&nbsp;</p></div><p id="note" style="max-width:26em"></p></div>
+<div class="card plot"><div class="key"><span><i></i>River flow</span><span><i style="border-color:var(--blue)"></i>My forecast</span><span><i style="border-width:9px;border-color:#c5dff7"></i>Likely range (8 days in 10)</span><span id="kact"><i style="border-top-style:dotted"></i>What really happened</span></div><div id="chart" style="min-height:240px"></div><div class="tip" hidden></div></div>
+<div class="slide" hidden><label for="day">Day</label><input type="range" id="day" min="0"></div>
+<details><summary>Show the forecast as a table</summary><div class="scroll"><table id="tab"></table></div></details></section>
+<section><h2>Is it better than guessing?</h2><p class="soft">The simplest guess is that the river stays as it is today. This compares both on every rainy-season day since 2022, none of which were used for learning. The number is how far off each one was on average, in cubic metres a second.</p><div class="scroll" style="margin-top:16px"><table id="score"></table></div></section>
+<section><h2>What to know</h2><ul class="limits"><li><b>This is a student project, not a flood warning.</b> For safety, follow the Central Water Commission and the Andhra Pradesh disaster management authority.</li><li>The flow numbers come from GloFAS, a computer model of the world’s rivers, not from a gauge in the water. The forecast is graded against that model, so any mistake in it is not counted here.</li><li>It does not know tomorrow’s rain. It only uses rain that has already fallen, which is why it gets weaker after day three.</li><li>Dams upstream open and close when people decide to, and the model cannot see that.</li><li>It learned from one rain record and reads a slightly different, faster one when live.</li><li>Data: <a href="https://open-meteo.com/en/docs/flood-api">Open-Meteo</a> (CC BY 4.0) and Copernicus GloFAS.</li></ul></section></main>
+<script type="module">
+import { setup, mood } from './brand/page.js'; import { forecast, band, after } from './model.js';
+const $ = s => document.querySelector(s), bot = setup('godavari-watch'), nf = new Intl.NumberFormat('en-IN'), n2 = v => v >= 1000 ? Math.round(v / 100) * 100 : v >= 100 ? Math.round(v / 10) * 10 : Math.round(v);
+const show = d => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }), long = d => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const cusec = v => { const c = v * 35.3147; return c >= 1e5 ? `${(c / 1e5).toFixed(1)} lakh cusecs` : `${nf.format(Math.round(c / 100) * 100)} cusecs` };
+const [model, hist] = await Promise.all(['model.json', 'history.json'].map(f => fetch(f).then(r => r.json())));
+const t0 = new Date(hist.start + 'T00:00Z'), lead = Math.round((new Date(hist.from + 'T00:00Z') - t0) / 864e5), pastDay = i => {
+  const at = lead + i; return { day: after(t0, at), flow: hist.flow.slice(at - 30, at + 1), guess: hist.guess[i], real: hist.flow.slice(at + 1, at + 8) } };
+const slider = $('#day'); slider.max = hist.guess.findLastIndex(g => g);
+$('#score').innerHTML = '<thead><tr><th>Days ahead</th><th>My forecast</th><th>Same as today</th><th>Closer by</th><th>Inside my range</th></tr></thead><tbody>' + model.table.map(r => `<tr><td>${r.day}</td><td>${nf.format(r.model)}</td><td>${nf.format(r.same_as_today)}</td><td>${Math.round(100 - r.model / r.same_as_today * 100)}%</td><td>${Math.round(r.in_band * 100)}%</td></tr>`).join('') + '</tbody>';
+let live = null, state = null;
+async function getLive() {
+  if (live) return live;
+  const [la, lo] = model.river, P = Object.values(model.places), yesterday = after(new Date(new Date().toISOString().slice(0, 10) + 'T00:00Z'), -1), key = yesterday.toISOString().slice(0, 10);
+  const get = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw Error(r.status); return r.json() };
+  const [f, r] = await Promise.all([get(`https://flood-api.open-meteo.com/v1/flood?daily=river_discharge&past_days=36&forecast_days=1&latitude=${la}&longitude=${lo}`),
+    get(`https://api.open-meteo.com/v1/forecast?daily=precipitation_sum&timezone=GMT&past_days=36&forecast_days=1&latitude=${P.map(p => p[0])}&longitude=${P.map(p => p[1])}`)]);
+  const upto = (d, v) => { const i = d.time.indexOf(key); if (i < 30) throw Error('not enough days'); const a = v.slice(i - 30, i + 1); if (a.some(z => z == null)) throw Error('gap in data'); return a };
+  const flow = upto(f.daily, f.daily.river_discharge), rain = Object.fromEntries(Object.keys(model.places).map((n, i) => [n, upto(r[i].daily, r[i].daily.precipitation_sum)]));
+  return live = { day: yesterday, flow, guess: forecast(model, flow, rain, yesterday), real: [], live: true };
+}
+function draw(s) {
+  state = s; const W = Math.max(330, $('#chart').clientWidth), H = W < 520 ? 270 : 350, L = 50, R = 12, T = 14, B = 30, b = band(model, s.guess, s.day), n = s.flow.length, N = n + 7;
+  const top = Math.max(...s.flow, ...s.real, ...b.map(v => v[1])) * 1.06, step = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(v => top / v <= 5.5) || 1e5;
+  const X = i => L + (W - L - R) * i / (N - 1), Y = v => T + (H - T - B) * (1 - v / top), path = (a, o) => a.map((v, i) => `${i ? 'L' : 'M'}${X(i + o).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
+  const last = s.flow.at(-1), up = [last, ...b.map(v => v[1])], lo = [last, ...b.map(v => v[0])];
+  let g = ''; for (let v = 0; v <= top; v += step) g += `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--grid)"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${v >= 1000 ? v / 1000 + 'k' : v}</text>`;
+  for (let i = W < 520 ? n - 8 : n - 1; i >= 0; i -= W < 520 ? 14 : 7) g += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${show(after(s.day, i - n + 1))}</text>`;
+  g += `<text x="${W - R}" y="${H - 8}" text-anchor="end">${show(after(s.day, 7))}</text>`;
+  $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="River flow for 30 days up to ${long(s.day)} and the forecast for the next 7 days. The table below has the numbers." fill="none" stroke-linecap="round" stroke-linejoin="round">${g}<path d="M${X(n - 1)} ${T}V${H - B}" stroke="#8fa3b8" stroke-dasharray="3 5"/><path d="${path(up, n - 1)}${lo.map((v, i) => [v, i]).reverse().map(([v, i]) => `L${X(i + n - 1)} ${Y(v)}`).join('')}Z" fill="#c5dff7"/><path d="${path(s.flow, 0)}" stroke="var(--ink)" stroke-width="2.200"/>${s.real.length ? `<path d="${path([last, ...s.real], n - 1)}" stroke="var(--ink)" stroke-width="2.600" stroke-dasharray="1 6"/>` : ''}<path d="${path([last, ...s.guess], n - 1)}" stroke="var(--blue)" stroke-width="2.600"/><path class="x" stroke="var(--ink)" visibility="hidden"/></svg>`;
+  const svg = $('#chart svg'), tip = $('.tip'), x = $('.x');
+  svg.onpointermove = e => { const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(N - 1, Math.round(((e.clientX - r.left) * W / r.width - L) / (W - L - R) * (N - 1)))), k = i - n, d = after(s.day, i - n + 1);
+    x.setAttribute('d', `M${X(i)} ${T}V${H - B}`); x.setAttribute('visibility', 'visible'); tip.hidden = false; tip.style.left = Math.max(96, Math.min(r.width - 80, X(i) * r.width / W + 14)) + 'px'; tip.style.top = '54px';
+    tip.innerHTML = `${long(d)}<br>` + (k < 0 ? `${nf.format(Math.round(s.flow[i]))} m³/s` : `Forecast ${nf.format(n2(s.guess[k]))} m³/s${s.real[k] ? `<br>Really ${nf.format(s.real[k])}` : ''}`) };
+  svg.onpointerleave = () => { tip.hidden = true; x.setAttribute('visibility', 'hidden') };
+  const peak = Math.max(...s.guess), pk = s.guess.indexOf(peak), rel = peak / last, sink = s.guess.at(-1) / last;
+  $('#lead').textContent = s.live ? `River flow on ${long(s.day)}` : `Standing on ${long(s.day)}, the river carried`;
+  $('#now').textContent = `${nf.format(n2(last))} m³/s`;
+  $('#note').innerHTML = `That is about ${cusec(last)}. ` + (rel > 1.15 ? `I expect it to <b>rise</b> to around ${nf.format(n2(peak))} by ${show(after(s.day, pk + 1))}.` : sink < .85 ? `I expect it to <b>fall</b> to around ${nf.format(n2(s.guess.at(-1)))} by ${show(after(s.day, 7))}.` : 'I expect it to stay <b>much the same</b> all week.');
+  $('#kact').hidden = !s.real.length; mood(bot, last > 25000 ? 'wow' : rel > 1.15 ? 'think' : 'happy', null);
+  $('#tab').innerHTML = `<thead><tr><th>Day</th><th>Forecast, m³/s</th><th>Likely range</th>${s.real.length ? '<th>Really</th>' : ''}</tr></thead><tbody>` + s.guess.map((v, i) => `<tr><td>${long(after(s.day, i + 1))}</td><td>${nf.format(n2(v))}</td><td>${nf.format(n2(b[i][0]))} to ${nf.format(n2(b[i][1]))}</td>${s.real.length ? `<td>${nf.format(s.real[i])}</td>` : ''}</tr>`).join('') + '</tbody>';
+}
+const picks = [...document.querySelectorAll('.pick')];
+async function go(which) {
+  picks.forEach(p => p.setAttribute('aria-pressed', p.dataset.day === which));
+  $('.slide').hidden = which === 'live';
+  if (which === 'live') { try { const s = await getLive(); if (picks[0].getAttribute('aria-pressed') === 'true') draw(s) } catch { picks[0].disabled = true; await go('2024-09-01'); $('#note').innerHTML = 'I could not reach the live river data just now, so this is a past flood instead. ' + $('#note').innerHTML } return }
+  if (which !== 'any') slider.value = Math.round((new Date(which + 'T00:00Z') - new Date(hist.from + 'T00:00Z')) / 864e5); else slider.value = slider.max - 120;
+  draw(pastDay(+slider.value));
+}
+picks.forEach(p => p.onclick = () => go(p.dataset.day));
+slider.oninput = () => { picks.forEach(p => p.setAttribute('aria-pressed', p.dataset.day === 'any')); draw(pastDay(+slider.value)); slider.setAttribute('aria-valuetext', long(state.day)) };
+let w = innerWidth; addEventListener('resize', () => { if (state && w !== innerWidth) { w = innerWidth; draw(state) } });
+const want = new URLSearchParams(location.search).get('day'); go(want && want >= hist.from && want <= after(t0, lead + +slider.max).toISOString().slice(0, 10) ? want : 'live');
+</script></body></html>
